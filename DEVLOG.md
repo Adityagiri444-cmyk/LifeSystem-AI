@@ -6,6 +6,42 @@ and to have a real reference for what broke and why.
 
 ---
 
+## Week 25 (React frontend foundation)
+
+**In my own words (Week 25):** WRITE 3-4 SENTENCES HERE FROM MEMORY.
+
+**What was built:** a Vite + React app in `frontend/web` with react-router-dom:
+login, register, a two-step onboarding (profile, then the assessment) and a
+dashboard showing `/status` and `/guidance/today`. All backend calls live in one
+`api.js` (it sends login as form data and turns FastAPI errors into readable
+messages). Login state lives in an `AuthProvider`; protected routes redirect to
+`/login`. In development, Vite proxies `/api` to the backend on port 8000, so no
+CORS change was needed. Verified in the browser: login, wrong password, logout,
+register + onboarding, dashboard.
+
+**Problems hit and fixed:**
+- `npm create vite` asked "Ok to proceed? (y)" and my next command (`cd web`) was
+  typed into that prompt, which cancelled it. *Lesson: when a prompt is waiting,
+  answer it before typing anything else.*
+- A stray empty file named `git` was committed to the repo root (a mistyped
+  command). Removed in a follow-up commit. *Lesson: read `git status` line by line
+  before committing; every line is a file you are about to publish.*
+- The new-user dashboard looked empty in a screenshot taken before
+  `/guidance/today` replied. A refresh showed it. Not a bug, but the page has no
+  loading state yet.
+
+**Known gaps (deferred):**
+- The token is in `localStorage`, which any script on the page can read. Acceptable
+  for development; revisit before deployment (Week 31).
+- No loading or empty states: a new user with no assessment sees no domain scores
+  and no explanation.
+- The Vite proxy is development-only. Production needs CORS or a reverse proxy.
+- No frontend tests yet.
+- Guidance wording showed "Great job on your quest to read 10 pages" for a quest
+  not yet completed today (to check in Week 26).
+
+---
+
 ## Week 24 (LLM integration - milestone gate for Weeks 21-24)
 
 **In my own words (Week 24):** WRITE 3-4 SENTENCES HERE FROM MEMORY.
@@ -197,4 +233,4 @@ violated. Score alone isn't enough.*
 ---
 
 *This file is updated as new issues are found and fixed. Add new entries at
-the top of the relevant section, dated, as the project continues.*
+the top of the relevant section, dated, as the project continues.
