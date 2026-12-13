@@ -15,21 +15,41 @@ CACHE_TTL_SECONDS = 600
 
 _cache: dict = {}
 
+# Internal mode names stay "recovery"/"growth" in our code and API.
+# The model only ever sees these neutral labels (the word "recovery" can read as addiction recovery).
+MODE_LABELS = {"recovery": "gentle day", "growth": "regular day"}
+
 SYSTEM_PROMPT = (
     "You write one short, warm message for a personal-progress app. "
     "You are given a few facts. Use ONLY those facts. Do not invent activities, numbers or advice. "
+    "The user has NOT done the quest or activity yet. Invite them to try it today. "
+    "The day type only sets your tone; never repeat it or mention it in the message. "
+    "Never praise, congratulate or thank them, and never describe the quest as done or in the past. "
     "Never diagnose, never mention medical conditions, medication or treatment, never promise outcomes. "
     "Do not include links. Keep it under 40 words, plain text, no emojis. "
     'Reply with JSON only: {"message": "<text>", "tone": "gentle" | "encouraging" | "neutral"}.'
 )
 
+# Praise or "already done" wording is wrong for a quest the user has not completed.
+PRAISE_PATTERN = re.compile(
+    r"\b(great job|good job|well done|nice work|congrat\w*|proud of you|"
+    r"you (did|completed|finished|crushed|nailed))\b",
+    re.IGNORECASE,
+)
+
 
 # ---------- pure logic ----------
 
-def build_facts(mode: str, state: Optional[str], quest_title: Optional[str], content_title: Optional[str]) -> dict:
+
+def build_facts(
+    mode: str,
+    state: Optional[str],
+    quest_title: Optional[str],
+    content_title: Optional[str],
+) -> dict:
     """Pure logic: the ONLY information that ever reaches the LLM. No names, emails, notes or history."""
     return {
-        "mode": mode,                       # "recovery" or "growth"
+        "mode": mode,  # "recovery" or "growth" (internal; relabelled in build_prompt)
         "feeling": state.replace("_", " ") if state else None,
         "quest": quest_title,
         "activity": content_title,
@@ -37,7 +57,9 @@ def build_facts(mode: str, state: Optional[str], quest_title: Optional[str], con
 
 
 def build_prompt(facts: dict) -> str:
-    return "Facts:\n" + json.dumps(facts, ensure_ascii=False)
+    """Pure logic: serialise facts for the model, with the mode relabelled to a neutral phrase."""
+    llm_facts = {**facts, "mode": MODE_LABELS.get(facts.get("mode"), "regular day")}
+    return "Facts:\n" + json.dumps(llm_facts, ensure_ascii=False)
 
 
 def template_message(facts: dict) -> str:
@@ -66,7 +88,7 @@ def extract_json(raw: str) -> dict:
     start, end = text.find("{"), text.rfind("}")
     if start == -1 or end <= start:
         raise ValueError("no json object")
-    data = json.loads(text[start:end + 1])
+    data = json.loads(text[start : end + 1])
     if not isinstance(data, dict):
         raise ValueError("not an object")
     return data
@@ -88,30 +110,50 @@ def validate_llm_output(raw: str) -> dict:
         raise ValueError("invalid_output")
     if re.search(r"https?://|www\.|\.com\b", message.lower()):
         raise ValueError("invalid_output")
+    if PRAISE_PATTERN.search(message):
+        raise ValueError("invalid_output")
     if find_output_violations(message):
         raise ValueError("blocked_by_safety")
     return {"message": message, "tone": tone}
 
 
-def generate_message(facts: dict, llm_call: Optional[Callable[[str, str], str]]) -> dict:
+def generate_message(
+    facts: dict, llm_call: Optional[Callable[[str, str], str]]
+) -> dict:
     """
     Orchestrate: try the LLM, validate, otherwise fall back. Never raises.
     Returns {"message", "source", "fallback_reason"}.
     """
     fallback = template_message(facts)
     if llm_call is None:
-        return {"message": fallback, "source": "template", "fallback_reason": "llm_not_configured"}
+        return {
+            "message": fallback,
+            "source": "template",
+            "fallback_reason": "llm_not_configured",
+        }
     try:
         raw = llm_call(SYSTEM_PROMPT, build_prompt(facts))
         result = validate_llm_output(raw)
         return {"message": result["message"], "source": "llm", "fallback_reason": None}
     except LLMError as e:
-        return {"message": fallback, "source": "template", "fallback_reason": f"llm_error:{e}"}
+        return {
+            "message": fallback,
+            "source": "template",
+            "fallback_reason": f"llm_error:{e}",
+        }
     except ValueError as e:
-        reason = str(e) if str(e) in ("invalid_output", "blocked_by_safety") else "invalid_output"
+        reason = (
+            str(e)
+            if str(e) in ("invalid_output", "blocked_by_safety")
+            else "invalid_output"
+        )
         return {"message": fallback, "source": "template", "fallback_reason": reason}
     except Exception:
-        return {"message": fallback, "source": "template", "fallback_reason": "llm_error:unexpected"}
+        return {
+            "message": fallback,
+            "source": "template",
+            "fallback_reason": "llm_error:unexpected",
+        }
 
 
 def cache_get(key: tuple, now: Optional[float] = None) -> Optional[dict]:
@@ -129,6 +171,7 @@ def cache_put(key: tuple, value: dict, now: Optional[float] = None) -> None:
 
 
 # ---------- DB layer ----------
+
 
 def get_guidance(db: Session, user_id: int) -> dict:
     recovery = get_recovery_status(db, user_id)
