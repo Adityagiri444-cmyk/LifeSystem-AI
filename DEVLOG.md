@@ -6,6 +6,54 @@ and to have a real reference for what broke and why.
 
 ---
 
+## Week 26 (dashboard v1)
+
+**In my own words (Week 26):** WRITE 3-4 SENTENCES HERE FROM MEMORY.
+
+**What was built:** a dashboard in `frontend/web` made of small components
+(`StatusHeader`, `DomainCards`, `DomainRadar` using recharts, `StateMessage`).
+Status and guidance load in separate requests with their own loading and error
+states, so one failure no longer hides the other. The lowest domain is
+highlighted as "needs most attention", and a user with all-zero scores sees a
+prompt to take the assessment instead of empty cards. Verified in the browser
+with `testuser1` (commits 059305d, b113302).
+
+**Backend fix (guidance wording):** the guidance message congratulated the user
+for a quest not yet done ("Great job working on your growth..."). Fixed three
+ways: the prompt now says the quest is not done and the model must invite, not
+praise; `validate_llm_output` rejects praise or "you completed" wording, so the
+template fallback is used instead; and the model now sees neutral mode labels
+("gentle day" / "regular day") instead of "recovery". Internal mode names are
+unchanged. 8 new tests (157 passing). Verified live: `source: llm`,
+`fallback_reason: null`, message now reads as an invitation.
+
+**Problems hit and fixed:**
+- `npm install recharts` was run from the repo root, so `package.json`,
+  `package-lock.json` and `node_modules` appeared at the root. Deleted them and
+  reinstalled inside `frontend/web`. *Lesson: check the prompt path before
+  running npm, and read `git status` before committing.*
+- `npm run dev` was run from `frontend/` instead of `frontend/web/`
+  (`ENOENT package.json`). *Lesson: npm commands run where package.json is.*
+- The radar chart's axis tick numbers overlapped along one spoke. Fix: hid the
+  radius ticks.
+- After the prompt change the model started its message with "Today is a regular
+  day." (it echoed the neutral label).
+
+**Known gaps (deferred):**
+- The status API has no XP-to-next-level value, so there is no real XP progress
+  bar yet.
+- No trend chart: there is no history endpoint (the API only returns a "not
+  enough history" sentence).
+- The quest has no Complete button yet (Week 27).
+- Domain score scale (max 5) is hard-coded in the frontend.
+- Empty state for a brand-new user not yet tested in the browser.
+- Prompt line telling the model not to repeat the day type is not added yet.
+
+**Closed from earlier weeks:** the "Great job on your quest" wording (Week 25
+gap) and the "recovery" label sent to the model (Week 24 gap).
+
+---
+
 ## Week 25 (React frontend foundation)
 
 **In my own words (Week 25):** WRITE 3-4 SENTENCES HERE FROM MEMORY.
@@ -73,7 +121,7 @@ nothing personal may ever be added to this prompt.
 
 **Known gaps (deferred):**
 - Change the mode label sent to the model from "recovery" to a neutral phrase
-  (for example "gentle day") and add a test.
+  (for example "gentle day") and add a test. *(Closed in Week 26.)*
 - The output filter is pattern-based and can miss cleverly worded harmful text.
 - Free-tier limits and model names change; a `429` or `404` falls back to templates.
 - The cache is in memory: it resets on restart and is not shared between workers.
